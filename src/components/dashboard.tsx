@@ -131,7 +131,7 @@ type UiEmailDraftCard = {
 };
 type UiCalendarEventCard = {
   type: "calendar_event";
-  mode: "create" | "reschedule";
+  mode: "create" | "reschedule" | "delete";
   title: string;
   summary: string;
   data: {
@@ -1160,7 +1160,9 @@ function CalendarEventCardView(props: {
   const [status, setStatus] = useState<"open" | "done" | "cancelled">("open");
   const [doneText, setDoneText] = useState("");
   const { card } = props;
-  const verb = card.mode === "reschedule" ? "Reschedule" : "Add to calendar";
+  const destructive = card.mode === "delete";
+  const verb =
+    card.mode === "delete" ? "Delete" : card.mode === "reschedule" ? "Reschedule" : "Add to calendar";
 
   if (status === "cancelled") return null;
   if (status === "done") {
@@ -1172,17 +1174,29 @@ function CalendarEventCardView(props: {
   }
 
   return (
-    <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-slate-800">
+    <div
+      className={cx(
+        "rounded-lg border p-3 text-slate-800",
+        destructive ? "border-red-200 bg-red-50/60" : "border-indigo-200 bg-indigo-50/60"
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold">{card.title}</p>
-        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
-          {card.mode === "reschedule" ? "Reschedule" : "New event"}
+        <span
+          className={cx(
+            "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+            destructive ? "bg-red-100 text-red-700" : "bg-indigo-100 text-indigo-700"
+          )}
+        >
+          {card.mode === "delete" ? "Delete" : card.mode === "reschedule" ? "Reschedule" : "New event"}
         </span>
       </div>
       <p className="mt-1 text-xs text-slate-500">{card.summary}</p>
       <div className="mt-3 space-y-1 text-xs">
         <p><span className="font-semibold">Event:</span> {card.data.summary}</p>
-        <p><span className="font-semibold">When:</span> {formatCardDateTime(card.data.startDateTime)}</p>
+        {card.data.startDateTime && (
+          <p><span className="font-semibold">When:</span> {formatCardDateTime(card.data.startDateTime)}</p>
+        )}
         {card.data.attendees.length > 0 && (
           <p><span className="font-semibold">Attendees:</span> {card.data.attendees.join(", ")}</p>
         )}
@@ -1192,7 +1206,12 @@ function CalendarEventCardView(props: {
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
-          className="focus-ring rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-900 disabled:opacity-50"
+          className={cx(
+            "focus-ring rounded-lg px-3 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50",
+            destructive
+              ? "bg-red-600 hover:bg-red-700 active:bg-red-800"
+              : "bg-slate-950 hover:bg-slate-800 active:bg-slate-900"
+          )}
           disabled={props.busy !== null}
           onClick={() =>
             props.runAction("Updating calendar", async () => {

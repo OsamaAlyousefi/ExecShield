@@ -61,6 +61,7 @@ function buildSystemPrompt(): string {
     "- get_calendar_events: read the user's real Google Calendar for a day or range. This is the source of truth for schedule, meetings, interviews, and availability.",
     "- create_calendar_event: propose a NEW calendar event as a confirmation card. It NEVER creates the event directly. Every created event automatically gets a Google Meet video link — tell the user the meeting link will be included.",
     "- reschedule_calendar_event: propose moving an existing event to a new time as a confirmation card. Call get_calendar_events first to get the event's id. It NEVER changes the event directly.",
+    "- delete_calendar_event: propose removing an existing event as a confirmation card. Call get_calendar_events first to get the event's id. It NEVER deletes directly.",
     "- categorize_email: relabel an email.",
     "- draft_email: prepare an email draft for the user to review. This NEVER sends; the user reviews an editable card and clicks Send.",
     "",

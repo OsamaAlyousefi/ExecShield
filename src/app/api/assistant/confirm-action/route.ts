@@ -3,6 +3,7 @@ import { getErrorMessage, jsonError } from "@/lib/api/errors";
 import { createGmailDraft } from "@/lib/assistant/tools";
 import {
   createCalendarEvent,
+  deleteCalendarEvent,
   getCalendarErrorMessage,
   updateCalendarEvent
 } from "@/lib/calendar/calendar";
@@ -98,6 +99,21 @@ export async function POST(request: NextRequest) {
         ok: true,
         event,
         message: `Moved "${event.summary}" to ${event.startText}.`
+      });
+    } catch (error) {
+      return jsonError(getCalendarErrorMessage(error), 500);
+    }
+  }
+
+  if (body.action === "delete_calendar_event") {
+    if (!data.eventId?.trim()) {
+      return jsonError("Delete is missing the event id.");
+    }
+    try {
+      await deleteCalendarEvent(data.eventId.trim());
+      return NextResponse.json({
+        ok: true,
+        message: `Deleted "${data.summary?.trim() || "event"}" from your calendar.`
       });
     } catch (error) {
       return jsonError(getCalendarErrorMessage(error), 500);

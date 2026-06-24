@@ -155,6 +155,15 @@ export async function createCalendarEvent(input: {
   };
 }
 
+export async function deleteCalendarEvent(eventId: string): Promise<void> {
+  const calendar = await getCalendarClient();
+  await calendar.events.delete({
+    calendarId: "primary",
+    eventId,
+    sendUpdates: "all"
+  });
+}
+
 export async function updateCalendarEvent(input: {
   eventId: string;
   startDateTime?: string | null;

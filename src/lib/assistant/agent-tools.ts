@@ -42,7 +42,7 @@ export type EmailDraftCard = {
 
 export type CalendarEventCard = {
   type: "calendar_event";
-  mode: "create" | "reschedule";
+  mode: "create" | "reschedule" | "delete";
   title: string;
   summary: string;
   data: {
@@ -598,6 +598,70 @@ export const AGENT_TOOLS: Record<string, AgentTool> = {
         modelResult: {
           status: "reschedule_proposed",
           note: "Shown to the user for confirmation. It has NOT been changed yet."
+        },
+        card
+      };
+    }
+  },
+
+  delete_calendar_event: {
+    requiresConfirmation: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "delete_calendar_event",
+        description:
+          "Propose DELETING an existing calendar event for the user to confirm. First call get_calendar_events to obtain the eventId. This does NOT delete anything — it shows a confirmation card, and the event is removed only after the user clicks Confirm.",
+        parameters: {
+          type: "object",
+          properties: {
+            eventId: {
+              type: "string",
+              description: "The id of the event to delete (from get_calendar_events)."
+            },
+            summary: {
+              type: "string",
+              description: "The event title, for display on the confirmation card."
+            },
+            startDateTime: {
+              type: "string",
+              description: "Optional: the event's current start (YYYY-MM-DDTHH:MM:SS) for display."
+            }
+          },
+          required: ["eventId"]
+        }
+      }
+    },
+    handler: async (rawArgs) => {
+      const args = parseArgs(rawArgs);
+      const eventId = asString(args.eventId);
+      if (!eventId) {
+        return {
+          modelResult: { error: "eventId is required. Call get_calendar_events first to find it." }
+        };
+      }
+      const summary = asString(args.summary) || "Calendar event";
+
+      const card: CalendarEventCard = {
+        type: "calendar_event",
+        mode: "delete",
+        title: "Delete Event",
+        summary: `Remove "${summary}" from your calendar. Review and confirm.`,
+        data: {
+          summary,
+          startDateTime: asString(args.startDateTime) || "",
+          endDateTime: null,
+          attendees: [],
+          timezone: getAssistantTimezone(),
+          description: null,
+          eventId,
+          relatedEmailMessageId: null
+        }
+      };
+      return {
+        modelResult: {
+          status: "delete_proposed",
+          note: "Shown to the user for confirmation. It has NOT been deleted yet."
         },
         card
       };
