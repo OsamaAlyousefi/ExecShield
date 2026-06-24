@@ -26,6 +26,7 @@ prisma/dev.db-journal
 # claude / impeccable local-only state (the skill itself IS committed)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+.impeccable/
 
 # OS cruft
 .DS_Store

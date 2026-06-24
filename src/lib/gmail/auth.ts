@@ -6,7 +6,10 @@ import { getGoogleEnvStatus, getMissingEnvMessage } from "@/lib/setup/status";
 export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.compose",
-  "https://www.googleapis.com/auth/gmail.send"
+  "https://www.googleapis.com/auth/gmail.send",
+  // Phase 2: read + create/update calendar events. Requires a one-time
+  // Disconnect -> reconnect Gmail to grant the new scope.
+  "https://www.googleapis.com/auth/calendar.events"
 ];
 
 export function getOAuthClient() {

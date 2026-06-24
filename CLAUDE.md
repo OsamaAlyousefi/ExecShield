@@ -24,7 +24,7 @@ One-line pitch: *"an assistant that triages your inbox and does tasks for you."*
 | Database     | SQLite via Prisma 5.22 (`prisma/dev.db`) |
 | Email        | Gmail API via `googleapis`, OAuth2 (read/compose/send scopes) |
 | AI gateway   | OpenRouter (OpenAI-compatible); pluggable provider layer also supports Gemini + a mock |
-| Agent model  | `openai/gpt-4.1` (tool calling) |
+| Agent model  | `deepseek/deepseek-v4-flash` (tool calling; cheap, supports `tools`) |
 | Triage model | `deepseek/deepseek-v4-flash` |
 | Secrets      | Env vars; refresh token encrypted at rest (`TOKEN_ENCRYPTION_KEY`) |
 
@@ -71,7 +71,10 @@ only), resolved via `getToolCallingProvider()`.
 - `src/components/dashboard.tsx` — three-pane UI, chat box, draft card, modal.
 
 Current tools: `search_emails`, `list_emails`, `get_email`, `categorize_email`,
-`draft_email`.
+`draft_email`, `get_calendar_events`, `create_calendar_event`,
+`reschedule_calendar_event`. Calendar tools live in `src/lib/calendar/calendar.ts`;
+write actions (`create`/`reschedule`) return a `CalendarEventCard` confirmed in
+the UI and executed via `/api/assistant/confirm-action`.
 
 ## Non-negotiables (these are the lessons; don't regress them)
 
@@ -121,7 +124,7 @@ Set in `.env.local` (see `.env.example` for the template). Never commit real key
 | `AI_PROVIDER` | `openrouter` \| `gemini` \| `mock` |
 | `OPENROUTER_API_KEY` | OpenRouter key |
 | `OPENROUTER_MODEL` | Triage model (`deepseek/deepseek-v4-flash`) |
-| `ASSISTANT_MODEL` | Agent/chat tool-calling model (`openai/gpt-4.1`). Must support `tools` |
+| `ASSISTANT_MODEL` | Agent/chat tool-calling model (`deepseek/deepseek-v4-flash`). Must support `tools`. GPT-4.1 works too but its per-request credit reservation is too high for a small pay-as-you-go balance (→ HTTP 402) |
 | `ASSISTANT_MAX_TOKENS` | Output cap per agent turn (default 1500) — keeps each call affordable |
 | `OPENROUTER_SITE_URL` / `OPENROUTER_APP_NAME` | OpenRouter attribution headers |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Used only when `AI_PROVIDER=gemini` |
@@ -196,10 +199,10 @@ npx prisma migrate dev
   typechecked, lint-clean, live-tested against the real inbox.
 - ⚠️ OpenRouter credits run low — GPT-4.1 returns HTTP 402 when the balance is
   empty. `max_tokens` is capped to survive a small balance; top up before demos.
-- 🔧 Calendar not wired yet (Phase 2). Google Calendar API is enabled and the
-  consent-screen scope is added, but the `calendar.events` OAuth scope still needs
-  to be added to `src/lib/gmail/auth.ts` and a one-time Disconnect → reconnect
-  Gmail to grant it.
+- ✅ Phase 2 (Google Calendar) complete and live-tested: read (schedule/meeting
+  queries combine calendar + email), plus create/reschedule via confirmation
+  cards. `calendar.events` scope is in `GMAIL_SCOPES`; the user has reconnected.
+- ✅ Chat renders markdown (react-markdown). Top bar simplified to Sync + status.
 
 ## Roadmap
 

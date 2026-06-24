@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 type Triage = {
   id: string;
@@ -89,7 +91,7 @@ type DashboardPayload = {
 };
 
 type Toast = { type: "success" | "error" | "info"; text: string } | null;
-type SyncMode = "inbox_recent" | "unread" | "recent30" | "recent90" | "all_recent";
+type SyncMode = "inbox_recent" | "unread" | "recent30" | "recent90" | "all_recent" | "refresh_latest";
 type AssistantActionPreview = {
   type: "action_preview";
   action: "send_email" | "create_gmail_draft";
@@ -115,11 +117,41 @@ type AssistantSearchResult = {
   reason?: string;
   score?: number;
 };
+type UiEmailDraftCard = {
+  type: "email_draft";
+  title: string;
+  summary: string;
+  data: {
+    to: string;
+    subject: string;
+    body: string;
+    threadId?: string | null;
+    emailMessageId?: string | null;
+  };
+};
+type UiCalendarEventCard = {
+  type: "calendar_event";
+  mode: "create" | "reschedule";
+  title: string;
+  summary: string;
+  data: {
+    summary: string;
+    startDateTime: string;
+    endDateTime: string | null;
+    attendees: string[];
+    timezone: string;
+    description: string | null;
+    eventId: string | null;
+    relatedEmailMessageId: string | null;
+  };
+};
+type UiCard = UiEmailDraftCard | UiCalendarEventCard;
 type AssistantChatResponse =
   | { type: "answer"; message: string; clearPendingAction?: boolean }
   | { type: "calendar_not_available"; message: string }
   | AssistantActionPreview
   | { type: "search_results"; message: string; results: AssistantSearchResult[] }
+  | { type: "cards"; message: string; cards: UiCard[] }
   | {
       type: "clarification";
       message: string;
@@ -131,6 +163,7 @@ type AssistantChatMessage = {
   text: string;
   preview?: AssistantActionPreview;
   results?: AssistantSearchResult[];
+  cards?: UiCard[];
 };
 type AssistantSessionState = {
   selectedEmailId?: string | null;
@@ -504,7 +537,6 @@ export function Dashboard() {
         syncMode={syncMode}
         setSyncMode={setSyncMode}
         canSync={data.connected && busy === null}
-        canTriage={hasMessages && aiReady && busy === null}
         busy={busy}
         onSync={() =>
           runAction("Syncing inbox", async () => {
@@ -512,31 +544,6 @@ export function Dashboard() {
               mode: syncMode
             });
             await refreshWithToast(result.message);
-          })
-        }
-        onRefreshLatest={() =>
-          runAction("Refreshing latest", async () => {
-            const result = await postJson<{ message: string }>("/api/sync/gmail", {
-              mode: "refresh_latest"
-            });
-            await refreshWithToast(result.message);
-          })
-        }
-        onTriage={() =>
-          runAction("Running AI triage", async () => {
-            const result = await postJson<{
-              completed: number;
-              failed: number;
-              errorMessage: string | null;
-            }>("/api/triage", {});
-            await load();
-            setToast({
-              type: result.failed > 0 ? "error" : "success",
-              text:
-                result.failed > 0 && result.errorMessage
-                  ? result.errorMessage
-                  : `Triage complete. ${result.completed} messages updated, ${result.failed} failed.`
-            });
           })
         }
         onDisconnect={() => setDisconnectOpen(true)}
@@ -670,11 +677,8 @@ function TopBar(props: {
   syncMode: SyncMode;
   setSyncMode: (value: SyncMode) => void;
   canSync: boolean;
-  canTriage: boolean;
   busy: string | null;
   onSync: () => void;
-  onRefreshLatest: () => void;
-  onTriage: () => void;
   onDisconnect: () => void;
 }) {
   return (
@@ -700,13 +704,15 @@ function TopBar(props: {
         </label>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+          <div className="flex h-10 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
             <select
-              className="bg-white px-3 py-2 text-sm font-medium text-slate-700 focus:outline-none"
+              className="h-full bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               value={props.syncMode}
               onChange={(event) => props.setSyncMode(event.target.value as SyncMode)}
               disabled={props.busy !== null}
+              aria-label="Sync scope"
             >
+              <option value="refresh_latest">Latest only</option>
               <option value="inbox_recent">Inbox recent</option>
               <option value="all_recent">All recent</option>
               <option value="unread">Unread only</option>
@@ -714,30 +720,14 @@ function TopBar(props: {
               <option value="recent90">Recent 90 days</option>
             </select>
             <button
-              className="focus-ring border-l border-slate-200 px-3 py-2 text-sm font-semibold text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="focus-ring inline-flex h-full items-center border-l border-slate-200 px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!props.canSync}
-              title={!props.connected ? "Gmail must be connected before syncing." : undefined}
+              title={!props.connected ? "Gmail must be connected before syncing." : "Sync your inbox"}
               onClick={props.onSync}
             >
-              {props.busy === "Syncing inbox" ? "Syncing..." : "Sync Inbox"}
+              {props.busy === "Syncing inbox" ? "Syncing…" : "Sync"}
             </button>
           </div>
-          <button
-            className="focus-ring rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={!props.canSync}
-            title={!props.connected ? "Gmail must be connected before refreshing." : undefined}
-            onClick={props.onRefreshLatest}
-          >
-            {props.busy === "Refreshing latest" ? "Refreshing..." : "Refresh latest"}
-          </button>
-          <button
-            className="focus-ring rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={!props.canTriage}
-            title={!props.canTriage ? "Sync emails and configure AI before triage." : undefined}
-            onClick={props.onTriage}
-          >
-            {props.busy === "Running AI triage" ? "Triaging..." : "Run AI Triage"}
-          </button>
           <GmailBadge connected={props.connected} busy={props.busy} onDisconnect={props.onDisconnect} />
           <div className="hidden text-xs text-slate-500 xl:block">{relativeTime(props.lastSync)}</div>
         </div>
@@ -1052,6 +1042,185 @@ function EmailDetailTab(props: {
   );
 }
 
+function AssistantMarkdown({ text }: { text: string }) {
+  return (
+    <div className="space-y-2 break-words">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          p: ({ children }) => <p className="whitespace-pre-wrap">{children}</p>,
+          ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
+          li: ({ children }) => <li>{children}</li>,
+          strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+          em: ({ children }) => <em className="italic">{children}</em>,
+          h1: ({ children }) => <p className="font-semibold">{children}</p>,
+          h2: ({ children }) => <p className="font-semibold">{children}</p>,
+          h3: ({ children }) => <p className="font-semibold">{children}</p>,
+          a: ({ href, children }) => (
+            <a href={href} target="_blank" rel="noreferrer" className="font-medium underline">
+              {children}
+            </a>
+          ),
+          code: ({ children }) => (
+            <code className="rounded bg-slate-200 px-1 py-0.5 text-xs">{children}</code>
+          )
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+function formatCardDateTime(value: string) {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})/.exec(value.trim());
+  if (!match) return value;
+  const [, y, mo, d, hh, mm] = match;
+  const date = new Date(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm));
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).format(date);
+}
+
+function EmailDraftCardView(props: {
+  card: UiEmailDraftCard;
+  busy: string | null;
+  runAction: (label: string, fn: () => Promise<void>) => Promise<void>;
+  refreshWithToast: (text: string) => Promise<void>;
+}) {
+  const [body, setBody] = useState(props.card.data.body);
+  const [status, setStatus] = useState<"open" | "sent" | "cancelled">("open");
+
+  if (status === "cancelled") return null;
+  if (status === "sent") {
+    return (
+      <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900">
+        Email sent to {props.card.data.to}.
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3 text-slate-800">
+      <p className="text-sm font-semibold">{props.card.title}</p>
+      <p className="mt-1 text-xs text-slate-500">{props.card.summary}</p>
+      <div className="mt-3 space-y-2 text-xs">
+        <p><span className="font-semibold">To:</span> {props.card.data.to}</p>
+        <p><span className="font-semibold">Subject:</span> {props.card.data.subject}</p>
+        <label className="block font-semibold">
+          Body
+          <textarea
+            className="focus-ring mt-1 min-h-32 w-full resize-y rounded-md border border-slate-200 bg-slate-50 p-2 font-normal leading-5"
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          className="focus-ring rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-900 disabled:opacity-50"
+          disabled={props.busy !== null}
+          onClick={() =>
+            props.runAction("Sending email", async () => {
+              const result = await postJson<{ message: string }>("/api/gmail/send-reply", {
+                ...props.card.data,
+                body
+              });
+              setStatus("sent");
+              await props.refreshWithToast(result.message || "Email sent.");
+            })
+          }
+        >
+          Send
+        </button>
+        <button
+          className="focus-ring rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+          disabled={props.busy !== null}
+          onClick={() => setStatus("cancelled")}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CalendarEventCardView(props: {
+  card: UiCalendarEventCard;
+  busy: string | null;
+  runAction: (label: string, fn: () => Promise<void>) => Promise<void>;
+  refreshWithToast: (text: string) => Promise<void>;
+}) {
+  const [status, setStatus] = useState<"open" | "done" | "cancelled">("open");
+  const [doneText, setDoneText] = useState("");
+  const { card } = props;
+  const verb = card.mode === "reschedule" ? "Reschedule" : "Add to calendar";
+
+  if (status === "cancelled") return null;
+  if (status === "done") {
+    return (
+      <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900">
+        {doneText || "Calendar updated."}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-slate-800">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{card.title}</p>
+        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700">
+          {card.mode === "reschedule" ? "Reschedule" : "New event"}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">{card.summary}</p>
+      <div className="mt-3 space-y-1 text-xs">
+        <p><span className="font-semibold">Event:</span> {card.data.summary}</p>
+        <p><span className="font-semibold">When:</span> {formatCardDateTime(card.data.startDateTime)}</p>
+        {card.data.attendees.length > 0 && (
+          <p><span className="font-semibold">Attendees:</span> {card.data.attendees.join(", ")}</p>
+        )}
+        {card.mode === "create" && (
+          <p><span className="font-semibold">Video:</span> Google Meet link added on confirm</p>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          className="focus-ring rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-900 disabled:opacity-50"
+          disabled={props.busy !== null}
+          onClick={() =>
+            props.runAction("Updating calendar", async () => {
+              const result = await postJson<{ message: string }>("/api/assistant/confirm-action", {
+                action:
+                  card.mode === "reschedule" ? "reschedule_calendar_event" : "create_calendar_event",
+                data: card.data
+              });
+              setDoneText(result.message || "Calendar updated.");
+              setStatus("done");
+              await props.refreshWithToast(result.message || "Calendar updated.");
+            })
+          }
+        >
+          {verb}
+        </button>
+        <button
+          className="focus-ring rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+          disabled={props.busy !== null}
+          onClick={() => setStatus("cancelled")}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ExecShieldAssistant(props: {
   message: Message | null;
   draft: { id: string | null; body: string };
@@ -1156,11 +1325,14 @@ function ExecShieldAssistant(props: {
             ? response.summary
             : response.type === "search_results"
               ? response.message
+            : response.type === "cards"
+              ? response.message
             : response.type === "clarification" && (response.options?.length ?? 0) > 0
               ? `${response.message}\n${response.options?.map((option) => `- ${option.label}`).join("\n")}`
               : response.message,
         preview: response.type === "action_preview" ? response : undefined,
-        results: response.type === "search_results" ? response.results : undefined
+        results: response.type === "search_results" ? response.results : undefined,
+        cards: response.type === "cards" ? response.cards : undefined
       };
       setMessages((current) => [...current, assistantMessage]);
       if (response.type === "search_results") rememberSearchResults(response.results);
@@ -1234,7 +1406,11 @@ function ExecShieldAssistant(props: {
                 item.role === "user" ? "bg-slate-950 text-white" : "bg-slate-50 text-slate-800"
               )}
             >
-              <p className="whitespace-pre-wrap">{item.text}</p>
+              {item.role === "assistant" ? (
+                <AssistantMarkdown text={item.text} />
+              ) : (
+                <p className="whitespace-pre-wrap">{item.text}</p>
+              )}
               {item.results && item.results.length > 0 && (
                 <div className="mt-3 space-y-2">
                   {item.results.map((result) => (
@@ -1290,7 +1466,7 @@ function ExecShieldAssistant(props: {
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
-                      className="focus-ring rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                      className="focus-ring rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-900 disabled:opacity-50"
                       disabled={props.busy !== null}
                       onClick={() => setSendConfirmation(item.preview!)}
                     >
@@ -1316,6 +1492,29 @@ function ExecShieldAssistant(props: {
                       Cancel
                     </button>
                   </div>
+                </div>
+              )}
+              {item.cards && item.cards.length > 0 && (
+                <div className="mt-3 space-y-3">
+                  {item.cards.map((card, index) =>
+                    card.type === "email_draft" ? (
+                      <EmailDraftCardView
+                        key={index}
+                        card={card}
+                        busy={props.busy}
+                        runAction={props.runAction}
+                        refreshWithToast={props.refreshWithToast}
+                      />
+                    ) : (
+                      <CalendarEventCardView
+                        key={index}
+                        card={card}
+                        busy={props.busy}
+                        runAction={props.runAction}
+                        refreshWithToast={props.refreshWithToast}
+                      />
+                    )
+                  )}
                 </div>
               )}
             </div>

@@ -12,6 +12,12 @@ import {
   searchEmailsBySender,
   type AssistantEmailContext
 } from "@/lib/assistant/tools";
+import {
+  getAssistantTimezone,
+  getDateRangeBounds,
+  getSpecificDayBounds
+} from "@/lib/assistant/search-tools";
+import { getCalendarErrorMessage, getCalendarEvents } from "@/lib/calendar/calendar";
 
 // ---------------------------------------------------------------------------
 // Tool registry: the single source of truth for what the agent can do.
@@ -389,6 +395,209 @@ export const AGENT_TOOLS: Record<string, AgentTool> = {
         modelResult: {
           status: "draft_prepared",
           note: "The draft is shown to the user for review and confirmation. It has NOT been sent."
+        },
+        card
+      };
+    }
+  },
+
+  get_calendar_events: {
+    requiresConfirmation: false,
+    definition: {
+      type: "function",
+      function: {
+        name: "get_calendar_events",
+        description:
+          "Read the user's Google Calendar to answer questions about their schedule, meetings, interviews, appointments, or availability. This is the source of truth for what is scheduled — prefer it over email search for such questions. Use 'range' for relative days, or 'date' for a specific day. Defaults to today.",
+        parameters: {
+          type: "object",
+          properties: {
+            range: {
+              type: "string",
+              enum: ["today", "tomorrow", "this_week", "this_month"],
+              description: "Relative day or range to read."
+            },
+            date: {
+              type: "string",
+              description: "A specific day as YYYY-MM-DD. Overrides range when provided."
+            }
+          }
+        }
+      }
+    },
+    handler: async (rawArgs) => {
+      const args = parseArgs(rawArgs);
+      const dateStr = asString(args.date);
+      const range = asRange(args.range);
+
+      const specific = dateStr ? getSpecificDayBounds(dateStr) : null;
+      const ranged: { start?: Date; end?: Date } = range ? getDateRangeBounds(range) : {};
+      const today: { start?: Date; end?: Date } = getDateRangeBounds("today");
+
+      const timeMin = specific?.start ?? ranged.start ?? today.start ?? new Date();
+      const timeMax =
+        specific?.end ?? ranged.end ?? new Date(timeMin.getTime() + 31 * 24 * 60 * 60 * 1000);
+
+      try {
+        const events = await getCalendarEvents({ timeMin, timeMax });
+        return {
+          modelResult: {
+            count: events.length,
+            rangeStart: timeMin.toISOString(),
+            rangeEnd: timeMax.toISOString(),
+            events: events.map((event) => ({
+              eventId: event.id,
+              summary: event.summary,
+              when: event.startText,
+              start: event.start,
+              end: event.end,
+              attendees: event.attendees,
+              location: event.location,
+              meetingLink: event.hangoutLink
+            }))
+          }
+        };
+      } catch (error) {
+        return { modelResult: { error: getCalendarErrorMessage(error) } };
+      }
+    }
+  },
+
+  create_calendar_event: {
+    requiresConfirmation: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "create_calendar_event",
+        description:
+          "Propose a NEW Google Calendar event for the user to confirm. A Google Meet video link is automatically attached to every created event. This does NOT create the event — it shows a confirmation card, and the event is created only after the user clicks Confirm. Provide the start as local date-time 'YYYY-MM-DDTHH:MM:SS' (the user's timezone is applied automatically). Never invent a time the user did not give.",
+        parameters: {
+          type: "object",
+          properties: {
+            summary: { type: "string", description: "Event title." },
+            startDateTime: {
+              type: "string",
+              description: "Start as local YYYY-MM-DDTHH:MM:SS."
+            },
+            endDateTime: {
+              type: "string",
+              description: "Optional end as local YYYY-MM-DDTHH:MM:SS. Defaults to one hour after start."
+            },
+            attendees: {
+              type: "array",
+              items: { type: "string" },
+              description: "Optional attendee email addresses."
+            },
+            description: { type: "string", description: "Optional notes/agenda for the event." }
+          },
+          required: ["summary", "startDateTime"]
+        }
+      }
+    },
+    handler: async (rawArgs) => {
+      const args = parseArgs(rawArgs);
+      const summary = asString(args.summary);
+      const startDateTime = asString(args.startDateTime);
+      if (!summary) return { modelResult: { error: "summary (event title) is required." } };
+      if (!startDateTime) {
+        return { modelResult: { error: "startDateTime is required as YYYY-MM-DDTHH:MM:SS." } };
+      }
+      const attendees = Array.isArray(args.attendees)
+        ? args.attendees.filter((a): a is string => typeof a === "string" && a.includes("@"))
+        : [];
+
+      const card: CalendarEventCard = {
+        type: "calendar_event",
+        mode: "create",
+        title: "New Calendar Event",
+        summary: `Create "${summary}" on your calendar (a Google Meet link is added). Review and confirm.`,
+        data: {
+          summary,
+          startDateTime,
+          endDateTime: asString(args.endDateTime),
+          attendees,
+          timezone: getAssistantTimezone(),
+          description: asString(args.description),
+          eventId: null,
+          relatedEmailMessageId: null
+        }
+      };
+      return {
+        modelResult: {
+          status: "event_proposed",
+          note: "Shown to the user for confirmation. It has NOT been created yet."
+        },
+        card
+      };
+    }
+  },
+
+  reschedule_calendar_event: {
+    requiresConfirmation: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "reschedule_calendar_event",
+        description:
+          "Propose moving an EXISTING calendar event to a new time for the user to confirm. First call get_calendar_events to obtain the eventId. This does NOT change anything — it shows a confirmation card, and the change happens only after the user clicks Confirm. Provide the new start as local 'YYYY-MM-DDTHH:MM:SS'.",
+        parameters: {
+          type: "object",
+          properties: {
+            eventId: {
+              type: "string",
+              description: "The id of the event to move (from get_calendar_events)."
+            },
+            summary: {
+              type: "string",
+              description: "The event title, for display on the confirmation card."
+            },
+            newStartDateTime: {
+              type: "string",
+              description: "New start as local YYYY-MM-DDTHH:MM:SS."
+            },
+            newEndDateTime: {
+              type: "string",
+              description: "Optional new end as local YYYY-MM-DDTHH:MM:SS."
+            }
+          },
+          required: ["eventId", "newStartDateTime"]
+        }
+      }
+    },
+    handler: async (rawArgs) => {
+      const args = parseArgs(rawArgs);
+      const eventId = asString(args.eventId);
+      const newStartDateTime = asString(args.newStartDateTime);
+      if (!eventId) {
+        return {
+          modelResult: { error: "eventId is required. Call get_calendar_events first to find it." }
+        };
+      }
+      if (!newStartDateTime) {
+        return { modelResult: { error: "newStartDateTime is required as YYYY-MM-DDTHH:MM:SS." } };
+      }
+      const summary = asString(args.summary) || "Calendar event";
+
+      const card: CalendarEventCard = {
+        type: "calendar_event",
+        mode: "reschedule",
+        title: "Reschedule Event",
+        summary: `Move "${summary}" to a new time. Review and confirm.`,
+        data: {
+          summary,
+          startDateTime: newStartDateTime,
+          endDateTime: asString(args.newEndDateTime),
+          attendees: [],
+          timezone: getAssistantTimezone(),
+          description: null,
+          eventId,
+          relatedEmailMessageId: null
+        }
+      };
+      return {
+        modelResult: {
+          status: "reschedule_proposed",
+          note: "Shown to the user for confirmation. It has NOT been changed yet."
         },
         card
       };

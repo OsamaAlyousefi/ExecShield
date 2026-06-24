@@ -30,6 +30,7 @@ import {
 } from "@/lib/assistant/tools";
 import { getSendErrorMessage, sendGmailMessage } from "@/lib/gmail/send";
 import { runAssistantAgent, type AgentRunResult } from "@/lib/assistant/agent";
+import type { AgentCard, EmailDraftCard } from "@/lib/assistant/agent-tools";
 
 export const ASSISTANT_ENGINE_SYSTEM_PROMPT = `You are ExecShield, a contextual Gmail inbox assistant.
 
@@ -93,6 +94,11 @@ export type AssistantResponse =
   | {
       type: "calendar_not_available";
       message: string;
+    }
+  | {
+      type: "cards";
+      message: string;
+      cards: AgentCard[];
     };
 
 export type AssistantSessionState = {
@@ -117,10 +123,6 @@ export type AssistantEngineInput = {
   sessionState?: AssistantSessionState | null;
   history?: Array<{ role: "user" | "assistant"; content: string }> | null;
 };
-
-function wantsCalendar(query: string) {
-  return /add.*calendar|calendar event|create.*event/i.test(query);
-}
 
 function wantsLatest(query: string) {
   return /last email|latest email|most recent email|newest email/i.test(query);
@@ -918,8 +920,20 @@ async function handlePendingConfirmation(input: AssistantEngineInput): Promise<A
 
 /** Maps the agent loop's structured output into a UI-compatible response. */
 function mapAgentResult(result: AgentRunResult): AssistantResponse {
-  const emailDraft = result.cards.find((card) => card.type === "email_draft");
-  if (emailDraft && emailDraft.type === "email_draft") {
+  const emailDrafts = result.cards.filter(
+    (card): card is EmailDraftCard => card.type === "email_draft"
+  );
+  const hasCalendar = result.cards.some((card) => card.type === "calendar_event");
+
+  // Calendar involved, or several proposals in one turn (e.g. the reschedule
+  // workflow's email + event) -> unified multi-card response.
+  if (hasCalendar || result.cards.length > 1) {
+    return { type: "cards", message: result.message, cards: result.cards };
+  }
+
+  // A single email draft keeps the original action_preview send flow.
+  const emailDraft = emailDrafts[0];
+  if (emailDraft) {
     return {
       type: "action_preview",
       action: "send_email",
@@ -929,6 +943,7 @@ function mapAgentResult(result: AgentRunResult): AssistantResponse {
       requiresConfirmation: true
     };
   }
+
   if (result.searchResults.length > 0) {
     return { type: "search_results", message: result.message, results: result.searchResults };
   }
@@ -950,19 +965,8 @@ async function runLegacyFallback(input: AssistantEngineInput): Promise<Assistant
 }
 
 export async function runAssistantEngine(input: AssistantEngineInput): Promise<AssistantResponse> {
-  const greeting = simpleGreetingResponse(input.message);
-  if (greeting) return greeting;
-
   const confirmation = await handlePendingConfirmation(input);
   if (confirmation) return confirmation;
-
-  if (wantsCalendar(input.message) && process.env.ENABLE_CALENDAR !== "true") {
-    return {
-      type: "calendar_not_available",
-      message:
-        "Calendar integration is not connected yet. I can prepare the email draft, but I cannot add calendar events yet."
-    };
-  }
 
   try {
     const result = await runAssistantAgent({

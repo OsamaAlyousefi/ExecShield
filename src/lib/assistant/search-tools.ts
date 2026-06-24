@@ -214,6 +214,19 @@ export function getDateRangeBounds(range: AssistantSearchRange, now = new Date()
   return { start };
 }
 
+/** Start/end (UTC) of a specific calendar day (YYYY-MM-DD) in the user's timezone. */
+export function getSpecificDayBounds(dateStr: string) {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateStr.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const start = zonedDateStartToUtc(year, month, day);
+  const next = addLocalDays(year, month, day, 1);
+  const end = zonedDateStartToUtc(next.year, next.month, next.day);
+  return { start, end };
+}
+
 export function dateRangeLabel(range: AssistantSearchRange) {
   return (
     {
