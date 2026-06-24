@@ -1,0 +1,32 @@
+# dependencies
+node_modules
+
+# next.js build output
+.next
+next-env.d.ts
+
+# secrets / env (NEVER commit these)
+.env
+.env.local
+.env*.local
+
+# local database (contains real synced email data — keep private)
+prisma/dev.db
+prisma/dev.db-journal
+
+# build / type caches
+*.tsbuildinfo
+
+# logs
+*.log
+
+# local runtime state
+.assistant-diagnostics.json
+
+# claude / impeccable local-only state (the skill itself IS committed)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# OS cruft
+.DS_Store
+Thumbs.db

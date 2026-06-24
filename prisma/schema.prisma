@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model ConnectedAccount {
+  id                    String   @id @default(cuid())
+  provider              String   @unique
+  encryptedRefreshToken String
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model EmailMessage {
+  id               String         @id @default(cuid())
+  gmailMessageId   String         @unique
+  gmailThreadId    String
+  rfcMessageId     String?
+  referencesHeader String?
+  senderName       String?
+  senderEmail      String?
+  subject          String?
+  snippet          String?
+  bodyText         String?
+  receivedAt       DateTime
+  isUnread         Boolean
+  hasAttachments   Boolean        @default(false)
+  linksJson        String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  triage           EmailTriage?
+  state            MessageState?
+  replyDrafts      ReplyDraft[]
+}
+
+model EmailTriage {
+  id              String       @id @default(cuid())
+  emailMessageId  String       @unique
+  emailMessage    EmailMessage @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+  priority        Int
+  bucket          String
+  summary         String
+  action          String
+  delegateTo      String?
+  primaryLabel    String?
+  secondaryLabelsJson String?
+  priorityReason  String
+  riskLevel       String
+  riskReason      String
+  riskSignalsJson String?
+  tasksJson       String?
+  followUpJson    String?
+  rawJson         String?
+  status          String       @default("complete")
+  errorMessage    String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+model MessageState {
+  id             String       @id @default(cuid())
+  emailMessageId String       @unique
+  emailMessage   EmailMessage @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+  status         String       @default("open")
+  delegatedTo    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model ReplyDraft {
+  id             String       @id @default(cuid())
+  emailMessageId String
+  emailMessage   EmailMessage @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+  label          String
+  body           String
+  selected       Boolean      @default(false)
+  gmailDraftId   String?
+  status         String       @default("generated")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model SyncLog {
+  id               String   @id @default(cuid())
+  provider         String
+  mode             String?
+  query            String?
+  fetched          Int      @default(0)
+  parsed           Int      @default(0)
+  created          Int      @default(0)
+  updated          Int      @default(0)
+  cached           Int      @default(0)
+  skipped          Int      @default(0)
+  newestReceivedAt DateTime?
+  oldestReceivedAt DateTime?
+  error            String?
+  createdAt        DateTime @default(now())
+}
