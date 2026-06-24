@@ -30,20 +30,16 @@ Allowed labels:
 - Decision needed
 - Delegate
 - FYI
-- Low priority
-- Notification
 - Meeting update
 - Follow up
 - Risk flagged
 - Task
 
 Label criteria:
-- To respond: email clearly expects a reply, asks a question, asks for confirmation/approval, follows up, or requests availability.
-- Decision needed: user must approve/reject/confirm/choose/sign off; bucket is decide_now; priority >= 75; email needs personal decision.
+- To respond: the email expects a written reply but not a formal approval — it asks a question, requests information or availability, or needs an acknowledgement. If the core ask is to approve/reject/authorize something, use Decision needed instead.
+- Decision needed: the user must personally approve, reject, authorize, choose between options, or sign off — a decision with consequences. Bucket is decide_now; high priority. Prefer this over To respond whenever an approval or authorization is the main ask.
 - Delegate: bucket is delegate, delegateTo is not null, or the issue can be handled by another function/person/team.
-- FYI: no reply needed, no action required, informational update only, low risk.
-- Low priority: priority <= 35, bucket is can_wait, marketing/newsletter/social update, or no action needed soon.
-- Notification: automated/system email; sender contains no-reply/noreply/notification/alerts; platform update from Google, LinkedIn, Indeed, bank, etc.; security alert, login alert, job alert, comment notification.
+- FYI: no reply or action needed. Covers informational updates; automated/system email (no-reply/noreply/notification/alerts, platform updates from Google, LinkedIn, Indeed, bank, etc.; security/login/job-alert/comment notifications); and marketing, newsletters, or social updates. The catch-all for low-attention mail that does not need the user.
 - Meeting update: meeting/interview/call/conference/calendar/schedule/availability; user may need to confirm or reschedule.
 - Follow up: followUp.needed is true, requires later tracking, or sender expects future response.
 - Risk flagged: riskLevel medium/high, suspicious link, attachment, payment/invoice request, credential/security request, confidential data request, urgent pressure, unknown sender with sensitive request.
@@ -57,9 +53,7 @@ Primary label priority order:
 5. Delegate
 6. Follow up
 7. Task
-8. Notification
-9. FYI
-10. Low priority
+8. FYI
 
 Choose exactly one primaryLabel. Add secondaryLabels when useful.
 Risk should be included in secondaryLabels if riskLevel is medium or high, even when it is not primaryLabel.
@@ -93,9 +87,9 @@ Each result must match this shape:
 
 Do not invent facts.
 Do not assume sender importance unless the email content supports it.
-If not sure, choose FYI or Notification.
+If not sure, choose FYI.
 Do not mark newsletters/social notifications as Decision needed unless they clearly require action.
-System/security alerts can be Notification + Risk flagged.
+System/security alerts are FYI (add Risk flagged as a secondary label when warranted).
 Meeting/interview/conference/scheduling emails should usually be Meeting update and possibly To respond.`;
 
 export const DRAFT_REPLY_PROMPT = `You are drafting short executive email replies.

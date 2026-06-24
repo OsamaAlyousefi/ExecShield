@@ -189,8 +189,6 @@ type FilterKey =
   | "decision_needed"
   | "delegate"
   | "fyi"
-  | "low_priority"
-  | "notification"
   | "meeting_update"
   | "follow_up"
   | "risk_flagged"
@@ -201,8 +199,6 @@ const LABEL_BY_FILTER: Partial<Record<FilterKey, string>> = {
   decision_needed: "Decision needed",
   delegate: "Delegate",
   fyi: "FYI",
-  low_priority: "Low priority",
-  notification: "Notification",
   meeting_update: "Meeting update",
   follow_up: "Follow up",
   risk_flagged: "Risk flagged",
@@ -250,7 +246,7 @@ function fallbackPrimaryLabel(message: Message) {
   if (message.triage.bucket === "decide_now") return "Decision needed";
   if (message.triage.bucket === "delegate") return "Delegate";
   if (message.triage.bucket === "fyi") return "FYI";
-  return "Low priority";
+  return "FYI";
 }
 
 function labelTone(label: string) {
@@ -260,9 +256,14 @@ function labelTone(label: string) {
   if (label === "Decision needed") return "blue" as const;
   if (label === "Delegate") return "purple" as const;
   if (label === "Meeting update") return "indigo" as const;
-  if (label === "Notification") return "purple" as const;
   if (label === "FYI") return "slate" as const;
   return "muted" as const;
+}
+
+// "FYI" now absorbs the former "Notification" and "Low priority" buckets, so old
+// triage output collapses into the merged label without needing a re-triage.
+function normalizeLabel(label: string) {
+  return label === "Notification" || label === "Low priority" ? "FYI" : label;
 }
 
 function messageLabels(message: Message) {
@@ -270,8 +271,10 @@ function messageLabels(message: Message) {
   if (message.triage.status === "failed") {
     return { primary: "AI failed", secondary: [] as string[], all: [] as string[] };
   }
-  const primary = message.triage.primaryLabel || fallbackPrimaryLabel(message);
-  const secondary = [...(message.triage.secondaryLabels ?? [])];
+  const primary = normalizeLabel(message.triage.primaryLabel || fallbackPrimaryLabel(message));
+  const secondary = [...new Set((message.triage.secondaryLabels ?? []).map(normalizeLabel))].filter(
+    (value) => value !== primary
+  );
   if (isRisky(message) && primary !== "Risk flagged" && !secondary.includes("Risk flagged")) {
     secondary.push("Risk flagged");
   }
@@ -284,10 +287,14 @@ function messageLabels(message: Message) {
   return { primary, secondary, all: [primary, ...secondary] };
 }
 
+// A primary-category folder shows an email only when it is that email's PRIMARY
+// label, so each email lands in exactly one category (matching its row pill).
+// Risk flagged / Task / Follow up are cross-cutting tags layered on any primary.
 function matchesLabel(message: Message, label: string) {
   if (label === "Risk flagged") return isRisky(message);
   if (label === "Task") return (message.triage?.tasks ?? []).length > 0;
-  return messageLabels(message).all.includes(label);
+  if (label === "Follow up") return messageLabels(message).all.includes("Follow up");
+  return messageLabels(message).primary === label;
 }
 
 function isAutomatedSender(message: Message) {
@@ -441,8 +448,6 @@ export function Dashboard() {
       decision_needed: data.messages.filter((message) => matchesLabel(message, "Decision needed")).length,
       delegate: data.messages.filter((message) => matchesLabel(message, "Delegate")).length,
       fyi: data.messages.filter((message) => matchesLabel(message, "FYI")).length,
-      low_priority: data.messages.filter((message) => matchesLabel(message, "Low priority")).length,
-      notification: data.messages.filter((message) => matchesLabel(message, "Notification")).length,
       meeting_update: data.messages.filter((message) => matchesLabel(message, "Meeting update")).length,
       follow_up: data.messages.filter((message) => matchesLabel(message, "Follow up")).length,
       risk_flagged: data.messages.filter(isRisky).length,
@@ -753,8 +758,6 @@ function Sidebar(props: {
     ["decision_needed", "Decision needed", "bg-blue-500"],
     ["delegate", "Delegate", "bg-violet-500"],
     ["fyi", "FYI", "bg-slate-400"],
-    ["low_priority", "Low priority", "bg-stone-400"],
-    ["notification", "Notification", "bg-purple-400"],
     ["meeting_update", "Meeting update", "bg-indigo-500"]
   ];
 
@@ -1998,8 +2001,6 @@ function labelForFilter(filter: FilterKey) {
       decision_needed: "Decision needed",
       delegate: "Delegate",
       fyi: "FYI",
-      low_priority: "Low priority",
-      notification: "Notification",
       meeting_update: "Meeting update",
       follow_up: "Follow up",
       risk_flagged: "Risk flagged",
